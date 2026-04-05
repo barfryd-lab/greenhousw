@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>פרדס - ניהול מפה</title>
+  <style>
+    :root{ --sidebar:260px; --bg:#f6f8fa; --card:#fff; --green:#10b981; }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:Arial, sans-serif; background:var(--bg); display:flex; min-height:100vh;}
+    .sidebar{ width:260px; background:#064e3b; color:#fff; display:flex; flex-direction:column; padding:12px; gap:8px; }
+    .sidebar .brand{ font-weight:700; padding:6px 8px; border-bottom:1px solid rgba(255,255,255,.3); }
+    .nav{ display:flex; flex-direction:column; gap:6px; }
+    .nav button{ width:100%; padding:10px; border-radius:8px; border:0; background:#0f7a56; color:#fff; cursor:pointer; text-align:right; }
+    .nav button.active{ background:#0a5a43; }
+    .toggle-btn{ display:none; position:fixed; top:12px; right:12px; z-index:60; width:44px; height:44px; border-radius:8px; border:0; background:#064e3b; color:#fff; font-size:22px; }
+    .main{ flex:1; display:flex; flex-direction:column; }
+    .content{ padding:16px; overflow:auto; }
+    .card{ background:var(--card); border-radius:10px; padding:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); border:1px solid #e6e8ea; }
+    .plot-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:8px; }
+    .plot{ height:90px; border-radius:8px; background:#e2e8f0; display:flex; align-items:center; justify-content:center; text-align:center; padding:6px; position:relative; cursor:pointer; }
+    .plot .pill{ position:absolute; bottom:6px; left:6px; font-size:10px; padding:2px 6px; border-radius:999px; background:rgba(0,0,0,.25); color:#fff; }
+    .plot-actions{ display:flex; gap:6px; position:absolute; bottom:6px; right:6px; }
+    .btn{ padding:6px 8px; border-radius:6px; border:0; cursor:pointer; font-size:12px; }
+    .btn-edit{ background:#1473e6; color:#fff; }
+    .btn-image{ background:#10b981; color:#fff; }
+    /* Editor panel (modal-like) */
+    #plotEditor{ display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+      background:#fff; padding:14px; border-radius:10px; width:320px; box-shadow:0 8px 20px rgba(0,0,0,.25); border:1px solid #ddd; z-index:70; }
+    #overlay{ display:none; position:fixed; inset:0; background:rgba(0,0,0,.3); z-index:60; }
+    label{ display:block; font-size:12px; color:#555; margin-top:8px; }
+    input, select{ width:100%; padding:6px; font-size:14px; margin-top:4px; border:1px solid #ccc; border-radius:6px; }
+    @media (max-width: 768px){
+      .sidebar{ position:fixed; left:0; top:0; height:100%; transform: translateX(-100%); transition: transform .3s ease; }
+      .sidebar.open{ transform: translateX(0); }
+      .toggle-btn{ display:inline-flex; }
+    }
+  </style>
+</head>
+<body>
+  <button id="navToggle" class="toggle-btn" onclick="toggleNav()" aria-label="פתח תפריט">☰</button>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">פרדס - ניהול</div>
+    <nav class="nav">
+      <button id="btn-dash" class="active" onclick="switchTab('dash')">לוח בקרה</button>
+      <button id="btn-map" onclick="switchTab('map')">מפת שטחים</button>
+      <button id="btn-work" onclick="switchTab('work')">סידור עבודה</button>
+      <button id="btn-reports" onclick="switchTab('reports')">דוחות</button>
+    </nav>
+  </aside>
+  <section class="main" id="main">
+    <div class="content" id="content">
+      <section id="tab-dash"></section>
+      <section id="tab-map" class="hidden">
+        <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <div>מפת שטחים</div>
+          <button class="btn" onclick="addPlot()">+ הוספת שטח</button>
+        </div>
+        <div id="orchardMap" class="plot-grid"></div>
+      </section>
+      <section id="tab-work" class="hidden">
+        <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <div>סידור עבודה</div>
+          <button class="btn" onclick="addWorker()">+ הוספת עובד</button>
+        </div>
+        <div class="card" style="margin-bottom:8px;">
+          <button class="btn" onclick="exportWhatsAppMessage()">העתק הודעה וואטסאפ</button>
+        </div>
+        <div class="card" style="margin-bottom:8px;">
+          <button class="btn" onclick="generateNextDaySchedule()">סידור ליום הבא</button>
+        </div>
+        <div id="workersList" class="card"></div>
+      </section>
+      <section id="tab-reports" class="hidden"></section>
+    </div>
+  </section>
+  <div id="overlay" onclick="closePlotEditor()"></div>
+  <div id="plotEditor">
+    <h4 style="margin:0 0 8px 0;">עריכת ערוגה</h4>
+    <label>שם שטח</label>
+    <input id="plotName" type="text" />
+    <label>שטח (מ״ר)</label>
+    <input id="plotSize" type="number" />
+    <label>אורך הערוגה (מטרים)</label>
+    <input id="plotLength" type="number" />
+    <label>זן צמח (אופציונלי)</label>
+    <input id="plotCrop" type="text" />
+    <div style="margin-top:10px; display:flex; justify-content:space-between;">
+      <button class="btn" onclick="savePlotEdits()">שמור</button>
+      <button class="btn" onclick="closePlotEditor()">ביטול</button>
+    </div>
+  </div>
+  <script>
+    // Data model
+    let plots = [];
+    let workers = [];
+    let editingPlotId = null;
+    const storagePlots = 'plots_v1';
+    const storageWorkers = 'workers_v1';
+
+    function savePlots(){ localStorage.setItem(storagePlots, JSON.stringify(plots)); renderPlots(); }
+    function loadPlots(){ const raw = localStorage.getItem(storagePlots); plots = raw ? JSON.parse(raw) : [
+      { id:'p1', name:'ערוגה 1', size:120, length:8, crop:'תפוז' },
+      { id:'p2', name:'ערוגה 2', size:90, length:6, crop:'אפרסמון' }
+    ]; }
+    function saveWorkers(){ localStorage.setItem(storageWorkers, JSON.stringify(workers)); renderWorkers(); }
+    function loadWorkers(){ const raw = localStorage.getItem(storageWorkers); workers = raw ? JSON.parse(raw) : [{ id:'w1', name:'דוד' }, { id:'w2', name:'יפה' }]; }
+
+    // Rendering
+    function renderPlots(){ const map = document.getElementById('orchardMap'); if(!map) return; map.innerHTML=''; plots.forEach(p=>{ const el=document.createElement('div'); el.className='plot'; el.style.background = p.crop ? '#c7f9cc' : '#e5e7eb'; el.innerHTML = `<div>${p.name}</div><div class="pill">${p.size} m2</div>`; const inner=document.createElement('div'); inner.style.position='absolute'; inner.style.bottom='6px'; inner.style.right='6px'; inner.style.display='flex'; inner.style.gap='6px'; inner.innerHTML = `<button class='btn btn-edit' onclick='editPlot("${p.id}")'>ערוך</button><button class='btn btn-image' onclick='generateImageForPlot("${p.id}")'>צור תמונה</button>`; el.appendChild(inner); el.onclick = () => {}; map.appendChild(el); }); }
+    function renderWorkers(){ const wDiv = document.getElementById('workersList'); if(!wDiv) return; wDiv.innerHTML = '<h4>עובדים</h4><ul>' + workers.map(w=>`<li>${w.name}</li>`).join('') + '</ul>' }
+
+    // Actions
+    function addPlot(){ const name = prompt('שם שטח חדש'); if(!name) return; const id = 'p' + (plots.length+1); const p = { id, name, size: 100, length: 10, crop:'' }; plots.push(p); savePlots(); }
+    function editPlot(id){ const p = plots.find(x=>x.id===id); if(!p) return; editingPlotId = id; document.getElementById('plotName').value = p.name; document.getElementById('plotSize').value = p.size; document.getElementById('plotLength').value = p.length; document.getElementById('plotCrop').value = p.crop; document.getElementById('overlay').style.display='block'; document.getElementById('plotEditor').style.display='block'; }
+    function closePlotEditor(){ editingPlotId = null; document.getElementById('overlay').style.display='none'; document.getElementById('plotEditor').style.display='none'; }
+    function savePlotEdits(){ if(!editingPlotId) return; const p = plots.find(x=>x.id===editingPlotId); if(!p) return; p.name = document.getElementById('plotName').value; const sz = parseFloat(document.getElementById('plotSize').value); const ln = parseFloat(document.getElementById('plotLength').value); p.size = isNaN(sz) ? p.size : sz; p.length = isNaN(ln) ? p.length : ln; p.crop = document.getElementById('plotCrop').value; savePlots(); closePlotEditor(); }
+    function generateImageForPlot(id){ const p = plots.find(x=>x.id===id); if(!p) return; // placeholder action
+      alert('צור תמונה עבור ' + (p.name||id) + ' (placeholder)'); }
+    function addWorker(){ const name = prompt('שם עובד חדש'); if(!name) return; workers.push({ id:'w' + (workers.length+1), name }); saveWorkers(); }
+    function exportWhatsAppMessage(){ const wNames = workers.map(w=>w.name).join(', '); const pNames = plots.map(pl=>pl.name).join(', '); const msg = 'סידור עבודה כולל שטחים: ' + pNames + '. עובדים: ' + wNames; navigator.clipboard.writeText(msg).then(()=> alert('הודעה הועתקה:
+'+msg)).catch(()=> alert('העתקה נכשלה.')) }
+    function generateNextDaySchedule(){ alert('סידור ליום הבא נוצר (placeholder)'); }
+    // Tab navigation
+    function switchTab(tab){ ['dash','map','work','reports'].forEach(t=>{ const el=document.getElementById('tab-'+t); if(el){ el.style.display = (t===tab)?'block':'none'; } const btn=document.getElementById('btn-'+t); if(btn){ btn.classList.toggle('active', t===tab); } }); if(window.innerWidth<=768 && tab==='map'){ /* keep mobile toggle state */ } }
+    function toggleNav(){ const side=document.getElementById('sidebar'); const isOpen = side.classList.contains('open'); if(isOpen){ side.classList.remove('open'); } else { side.classList.add('open'); } }
+
+    // Init
+    function init(){ loadPlots(); loadWorkers(); if(!plots.length){ // ensure some initial data
+        plots = [ { id:'p1', name:'ערוגה 1', size:120, length:8, crop:'תפוז' }, { id:'p2', name:'ערוגה 2', size:90, length:6, crop:'לימון' } ]; savePlots(); }
+      if(!workers.length){ workers = [{ id:'w1', name:'דוד' }, { id:'w2', name:'יפה' }]; saveWorkers(); }
+      // initial render
+      renderPlots(); renderWorkers(); switchTab('dash'); }
+
+    // expose some globals for HTML buttons in lightweight file
+    window.addPlot = addPlot;
+    window.editPlot = editPlot;
+    window.generateImageForPlot = generateImageForPlot;
+    window.addWorker = addWorker;
+    window.exportWhatsAppMessage = exportWhatsAppMessage;
+    window.generateNextDaySchedule = generateNextDaySchedule;
+
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
